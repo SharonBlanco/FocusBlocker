@@ -16,7 +16,9 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.media.RingtoneManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.CountDownTimer
 import android.os.IBinder
@@ -26,6 +28,7 @@ import android.telephony.TelephonyCallback
 import android.text.TextUtils
 import android.telephony.TelephonyManager
 import android.util.AttributeSet
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -33,6 +36,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.RawRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
@@ -51,6 +55,7 @@ class FocusBlockService : Service() {
     private var currentCycle = 1
     private var allowCalls = true
     private var allowMessages = true
+    private var playSound = true
     private var isFocusPhase = true
     private var isInCall = false
 
@@ -83,6 +88,7 @@ class FocusBlockService : Service() {
         totalCycles = intent?.getIntExtra("CYCLES", 2) ?: 2
         allowCalls = intent?.getBooleanExtra("ALLOW_CALLS", true) ?: true
         allowMessages = intent?.getBooleanExtra("ALLOW_MSG", true) ?: true
+        playSound = intent?.getBooleanExtra("PLAY_SOUND", true) ?: true
         currentCycle = 1
 
         FocusState.allowCalls = allowCalls
@@ -142,9 +148,10 @@ class FocusBlockService : Service() {
             }
 
             override fun onFinish() {
-                playAlarm()
+                val isLastCycle = currentCycle >= totalCycles
+                playChime(if (isLastCycle) R.raw.chime_done else R.raw.chime_break)
                 removeOverlay()
-                if (currentCycle < totalCycles) {
+                if (!isLastCycle) {
                     startBreakPhase()
                 } else {
                     stopSelf()
@@ -167,7 +174,7 @@ class FocusBlockService : Service() {
             }
 
             override fun onFinish() {
-                playAlarm()
+                playChime(R.raw.chime_focus)
                 currentCycle++
                 startFocusPhase()
             }
@@ -388,16 +395,35 @@ class FocusBlockService : Service() {
 
     // endregion
 
-    private fun playAlarm() {
-        try {
-            val notificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val ringtone = RingtoneManager.getRingtone(applicationContext, notificationUri)
-            ringtone.play()
+    /**
+     * Campanita corta + vibración al cambiar de fase.
+     *
+     * Suena por el canal de alarma para que se oiga aunque el teléfono esté en vibrar
+     * (el volumen lo controla el de alarmas).
+     */
+    private fun playChime(@RawRes sound: Int) {
+        if (playSound) playChimeSound(sound)
 
-            val vibrator = getSystemService(Vibrator::class.java)
-            vibrator?.vibrate(VibrationEffect.createOneShot(800, VibrationEffect.DEFAULT_AMPLITUDE))
+        // Dos toques cortos: se distingue de una notificación cualquiera.
+        getSystemService(Vibrator::class.java)?.vibrate(
+            VibrationEffect.createWaveform(longArrayOf(0, 300, 150, 300), -1),
+        )
+    }
+
+    private fun playChimeSound(@RawRes sound: Int) {
+        try {
+            chimePlayer?.release()
+            val sessionId = getSystemService(AudioManager::class.java).generateAudioSessionId()
+            chimePlayer = MediaPlayer.create(applicationContext, sound, CHIME_ATTRIBUTES, sessionId)
+                ?.apply {
+                    setOnCompletionListener {
+                        it.release()
+                        if (chimePlayer === it) chimePlayer = null
+                    }
+                    start()
+                }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w(TAG, "No se pudo reproducir el aviso", e)
         }
     }
 
@@ -501,6 +527,15 @@ class FocusBlockService : Service() {
     companion object {
         const val MAX_FOCUS_MINUTES = 120
         const val MAX_BREAK_MINUTES = 30
+        private const val TAG = "FocusBlockService"
+
+        private val CHIME_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        /** Estático para que el aviso final termine de sonar aunque el servicio ya se cerró. */
+        private var chimePlayer: MediaPlayer? = null
         private const val HOUR_MILLIS = 60 * 60 * 1000L
 
         private val BG_TOP = "#0B0F1A".toColorInt()

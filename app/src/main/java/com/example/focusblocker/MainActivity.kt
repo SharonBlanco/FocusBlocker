@@ -85,6 +85,7 @@ data class FocusConfig(
     val cycles: Int,
     val allowCalls: Boolean,
     val allowMessages: Boolean,
+    val playSound: Boolean,
 )
 
 class MainActivity : ComponentActivity() {
@@ -209,6 +210,7 @@ class MainActivity : ComponentActivity() {
             putExtra("CYCLES", config.cycles)
             putExtra("ALLOW_CALLS", config.allowCalls)
             putExtra("ALLOW_MSG", config.allowMessages)
+            putExtra("PLAY_SOUND", config.playSound)
         }
         startForegroundService(serviceIntent)
     }
@@ -238,6 +240,7 @@ fun FocusSetupScreen(
     var cycles by rememberSaveable { mutableIntStateOf(2) }
     var allowCalls by rememberSaveable { mutableStateOf(true) }
     var allowMessages by rememberSaveable { mutableStateOf(true) }
+    var playSound by rememberSaveable { mutableStateOf(true) }
     val ready = canDrawOverlays && shadeBlockerEnabled
 
     Surface(
@@ -316,6 +319,19 @@ fun FocusSetupScreen(
                     )
                 }
 
+                SectionCard(title = "Avisos") {
+                    ToggleRow(
+                        title = "Sonido al cambiar de fase",
+                        subtitle = if (playSound) {
+                            "Suena aunque estés en vibrar (usa el volumen de alarma)"
+                        } else {
+                            "Solo vibración, ideal para bibliotecas"
+                        },
+                        checked = playSound,
+                        onCheckedChange = { playSound = it },
+                    )
+                }
+
                 SectionCard(title = "Permisos") {
                     PermissionRow(
                         title = "Mostrar sobre otras apps",
@@ -340,7 +356,9 @@ fun FocusSetupScreen(
 
             Button(
                 onClick = {
-                    onStart(FocusConfig(focusMinutes, breakMinutes, cycles, allowCalls, allowMessages))
+                    onStart(
+                        FocusConfig(focusMinutes, breakMinutes, cycles, allowCalls, allowMessages, playSound),
+                    )
                 },
                 enabled = ready,
                 shape = RoundedCornerShape(20.dp),
