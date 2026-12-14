@@ -311,16 +311,22 @@ class FocusBlockService : Service() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        musicToggleButton = pillButton(musicToggleLabel(player)) { player.toggle() }
+        musicToggleButton = pillButton(musicToggleLabel(player), compact = true) { player.toggle() }
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        controls.addView(musicToggleButton, wrap().apply { marginStart = 6.dp; marginEnd = 6.dp })
+        // Tres botones en una fila: compactos para que quepan en pantallas angostas.
+        val spacing = { wrap().apply { marginStart = 4.dp; marginEnd = 4.dp } }
         controls.addView(
-            pillButton(getString(R.string.music_next)) { player.next() },
-            wrap().apply { marginStart = 6.dp; marginEnd = 6.dp },
+            pillButton(getString(R.string.music_previous), compact = true) { player.previous() },
+            spacing(),
+        )
+        controls.addView(musicToggleButton, spacing())
+        controls.addView(
+            pillButton(getString(R.string.music_next), compact = true) { player.next() },
+            spacing(),
         )
 
         content.addView(musicTitleView, wrap().apply { topMargin = 32.dp })
@@ -338,13 +344,19 @@ class FocusBlockService : Service() {
     private fun musicToggleLabel(player: StudyMusicPlayer) =
         getString(if (player.isPlaying) R.string.music_pause else R.string.music_resume)
 
-    private fun pillButton(label: String, onClick: () -> Unit) = TextView(this).apply {
+    private fun pillButton(
+        label: String,
+        compact: Boolean = false,
+        onClick: () -> Unit,
+    ) = TextView(this).apply {
         text = label
         setTextColor(Color.WHITE)
-        textSize = 15f
+        textSize = if (compact) 14f else 15f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER
-        setPadding(28.dp, 14.dp, 28.dp, 14.dp)
+        maxLines = 1
+        val horizontal = if (compact) 16.dp else 28.dp
+        setPadding(horizontal, 14.dp, horizontal, 14.dp)
         val shape = GradientDrawable().apply {
             cornerRadius = 100.dp.toFloat()
             setColor(SURFACE_GLASS)

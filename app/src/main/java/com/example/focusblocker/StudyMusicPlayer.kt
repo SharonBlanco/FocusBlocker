@@ -79,6 +79,20 @@ class StudyMusicPlayer(
         onStateChanged()
     }
 
+    /** Como en cualquier reproductor: si ya avanzó unos segundos, reinicia la pista actual. */
+    fun previous() {
+        if (tracks.isEmpty()) return
+        val current = player
+        if (prepared && current != null && current.currentPosition > RESTART_THRESHOLD_MS) {
+            current.seekTo(0)
+            return
+        }
+        index = (index - 1 + tracks.size) % tracks.size
+        releasePlayer()
+        if (wantsToPlay) prepareCurrent()
+        onStateChanged()
+    }
+
     fun release() {
         wantsToPlay = false
         pausedByFocusLoss = false
@@ -166,5 +180,6 @@ class StudyMusicPlayer(
 
     private companion object {
         const val TAG = "StudyMusicPlayer"
+        const val RESTART_THRESHOLD_MS = 3_000
     }
 }
