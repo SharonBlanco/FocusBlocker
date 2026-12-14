@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">FocusBlocker</string>
+    <string name="focus_status">Ciclo %1$d de %2$d</string>
+    <string name="focus_mode">MODO ENFOQUE</string>
+    <string name="focus_quote">Respira. Vuelve a lo importante.</string>
+    <string name="open_phone">Teléfono</string>
+    <string name="open_messages">Mensajes</string>
+    <string name="music_pause">Pausar música</string>
+    <string name="music_resume">Reanudar música</string>
+    <string name="music_next">Siguiente</string>
+    <string name="a11y_label">FocusBlocker: bloqueo del panel</string>
+    <string name="a11y_description">Durante una sesión de enfoque, cierra el panel de notificaciones y ajustes rápidos, impide abrir la app de Ajustes y vuelve a mostrar la pantalla de bloqueo si sales de Teléfono o Mensajes. Solo usa el nombre de la app abierta; no lee ni guarda el contenido de tu pantalla.</string>
+</resources>
