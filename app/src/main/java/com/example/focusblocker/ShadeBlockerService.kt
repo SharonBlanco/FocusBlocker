@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
@@ -28,6 +30,9 @@ class ShadeBlockerService : AccessibilityService() {
     private var messagingPackages: Set<String> = emptySet()
     private var ignoredPackages: Set<String> = emptySet()
     private var wasBlocking = false
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val collapseAgain = Runnable { if (FocusState.isBlocking) collapseShade() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -55,11 +60,15 @@ class ShadeBlockerService : AccessibilityService() {
         if (blocking && !wasBlocking) refreshPackages()
         wasBlocking = blocking
         if (!blocking) return
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
         val pkg = event.packageName?.toString() ?: return
+        if (pkg == SYSTEM_UI_PACKAGE) {
+            onSystemUiEvent(event.eventType)
+            return
+        }
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+
         when {
-            pkg == SYSTEM_UI_PACKAGE -> collapseShade()
             pkg == SETTINGS_PACKAGE -> {
                 collapseShade()
                 performGlobalAction(GLOBAL_ACTION_HOME)
@@ -98,6 +107,24 @@ class ShadeBlockerService : AccessibilityService() {
         ignoredPackages = ignored
     }
 
+    /**
+     * Si el panel se baja despacio, el aviso de "ventana abierta" llega tarde o nunca, y da
+     * tiempo de tocar el Wi-Fi. Por eso se cierra con cualquier movimiento del panel
+     * ("contenido cambiado") y se insiste unas veces más por si termina de abrirse después.
+     */
+    private fun onSystemUiEvent(eventType: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            // Antes de Android 12 se cierra con "Atrás": solo cuando el panel ya está abierto,
+            // para no mandar "Atrás" a otra app con cada cambio de la barra de estado.
+            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) collapseShade()
+            return
+        }
+        // Cerrar el panel cuando no está abierto no hace nada, así que no hay riesgo.
+        collapseShade()
+        handler.removeCallbacks(collapseAgain)
+        for (delay in RETRY_DELAYS_MS) handler.postDelayed(collapseAgain, delay)
+    }
+
     private fun collapseShade() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
@@ -109,10 +136,16 @@ class ShadeBlockerService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     companion object {
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val SETTINGS_PACKAGE = "com.android.settings"
         private const val ANDROID_PACKAGE = "android"
+        private val RETRY_DELAYS_MS = longArrayOf(120, 300, 600, 1_000)
 
         private const val PREFS = "shade_blocker"
         private const val KEY_RETURN_TO_APP = "return_to_app"

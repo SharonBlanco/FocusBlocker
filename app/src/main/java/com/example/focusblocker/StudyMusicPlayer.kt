@@ -15,7 +15,7 @@ import android.util.Log
 class StudyMusicPlayer(
     private val context: Context,
     private val onStateChanged: () -> Unit,
-) {
+) : MusicControls {
     private val audioManager = context.getSystemService(AudioManager::class.java)
 
     private val attributes = AudioAttributes.Builder()
@@ -39,9 +39,10 @@ class StudyMusicPlayer(
     private var consecutiveFailures = 0
 
     val hasTracks: Boolean get() = tracks.isNotEmpty()
+    override val showControls: Boolean get() = hasTracks
     /** Lo que eligió el usuario; una pausa por llamada no lo cambia. */
-    val isPlaying: Boolean get() = wantsToPlay
-    val currentTitle: String? get() = tracks.getOrNull(index)?.title
+    override val isPlaying: Boolean get() = wantsToPlay
+    override val currentTitle: String? get() = tracks.getOrNull(index)?.title
 
     fun setTracks(newTracks: List<Track>) {
         release()
@@ -49,7 +50,7 @@ class StudyMusicPlayer(
         index = 0
     }
 
-    fun play() {
+    override fun play() {
         if (tracks.isEmpty() || wantsToPlay) return
         if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             return
@@ -60,7 +61,7 @@ class StudyMusicPlayer(
         onStateChanged()
     }
 
-    fun pause() {
+    override fun pause() {
         if (!wantsToPlay) return
         wantsToPlay = false
         pausedByFocusLoss = false
@@ -69,9 +70,9 @@ class StudyMusicPlayer(
         onStateChanged()
     }
 
-    fun toggle() = if (wantsToPlay) pause() else play()
+    override fun toggle() = if (wantsToPlay) pause() else play()
 
-    fun next() {
+    override fun next() {
         if (tracks.isEmpty()) return
         index = (index + 1) % tracks.size
         releasePlayer()
@@ -80,7 +81,7 @@ class StudyMusicPlayer(
     }
 
     /** Como en cualquier reproductor: si ya avanzó unos segundos, reinicia la pista actual. */
-    fun previous() {
+    override fun previous() {
         if (tracks.isEmpty()) return
         val current = player
         if (prepared && current != null && current.currentPosition > RESTART_THRESHOLD_MS) {
@@ -93,7 +94,7 @@ class StudyMusicPlayer(
         onStateChanged()
     }
 
-    fun release() {
+    override fun release() {
         wantsToPlay = false
         pausedByFocusLoss = false
         releasePlayer()

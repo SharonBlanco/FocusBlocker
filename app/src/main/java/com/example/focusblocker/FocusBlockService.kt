@@ -21,7 +21,9 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.CountDownTimer
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.telephony.TelephonyCallback
@@ -59,6 +61,11 @@ class FocusBlockService : Service() {
     private var isFocusPhase = true
     private var isInCall = false
 
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Sin bloqueo estricto no se sabe cuándo sale de Teléfono/Mensajes: el bloqueo vuelve solo. */
+    private val reshowOverlay = Runnable { if (isFocusPhase && !isInCall) showOverlay() }
+
     private var phaseTotalMillis = 0L
     private var remainingMillis = 0L
 
@@ -71,7 +78,7 @@ class FocusBlockService : Service() {
     private var statusTextView: TextView? = null
     private var ringView: RingProgressView? = null
 
-    private var music: StudyMusicPlayer? = null
+    private var music: MusicControls? = null
     private var musicTitleView: TextView? = null
     private var musicToggleButton: TextView? = null
 
@@ -97,8 +104,12 @@ class FocusBlockService : Service() {
         FocusState.onLeftAllowedApps = { if (isFocusPhase) showOverlay() }
 
         music?.release()
-        music = StudyMusicPlayer(this, ::updateMusicViews).apply {
-            setTracks(MusicPrefs.playlist(this@FocusBlockService))
+        music = if (MusicPrefs.source(this) == MusicSource.OTHER_APP) {
+            ExternalMusicController(this, ::updateMusicViews)
+        } else {
+            StudyMusicPlayer(this, ::updateMusicViews).apply {
+                setTracks(MusicPrefs.playlist(this@FocusBlockService))
+            }
         }
 
         startForegroundNotification()
@@ -184,6 +195,7 @@ class FocusBlockService : Service() {
     // region Overlay
 
     private fun showOverlay() {
+        handler.removeCallbacks(reshowOverlay)
         if (overlayView != null) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -260,7 +272,7 @@ class FocusBlockService : Service() {
         if (allowCalls) {
             actions.addView(
                 pillButton(getString(R.string.open_phone)) {
-                    removeOverlay()
+                    leaveToAllowedApp()
                     startActivity(
                         Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
@@ -271,7 +283,7 @@ class FocusBlockService : Service() {
         if (allowMessages) {
             actions.addView(
                 pillButton(getString(R.string.open_messages)) {
-                    removeOverlay()
+                    leaveToAllowedApp()
                     startActivity(
                         Intent(Intent.ACTION_MAIN)
                             .addCategory(Intent.CATEGORY_APP_MESSAGING)
@@ -308,7 +320,7 @@ class FocusBlockService : Service() {
     }
 
     private fun addMusicControls(content: LinearLayout) {
-        val player = music?.takeIf { it.hasTracks } ?: return
+        val player = music?.takeIf { it.showControls } ?: return
 
         musicTitleView = TextView(this).apply {
             text = musicTitle(player)
@@ -346,9 +358,10 @@ class FocusBlockService : Service() {
         musicToggleButton?.text = musicToggleLabel(player)
     }
 
-    private fun musicTitle(player: StudyMusicPlayer) = "♪  ${player.currentTitle.orEmpty()}"
+    private fun musicTitle(player: MusicControls) =
+        "♪  ${player.currentTitle ?: getString(R.string.music_external_idle)}"
 
-    private fun musicToggleLabel(player: StudyMusicPlayer) =
+    private fun musicToggleLabel(player: MusicControls) =
         getString(if (player.isPlaying) R.string.music_pause else R.string.music_resume)
 
     private fun pillButton(
@@ -380,6 +393,14 @@ class FocusBlockService : Service() {
     )
 
     private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
+
+    private fun leaveToAllowedApp() {
+        removeOverlay()
+        handler.removeCallbacks(reshowOverlay)
+        if (!ShadeBlockerService.isEnabled(this)) {
+            handler.postDelayed(reshowOverlay, ALLOWED_APP_GRACE_MILLIS)
+        }
+    }
 
     private fun removeOverlay() {
         overlayView?.let {
@@ -516,6 +537,7 @@ class FocusBlockService : Service() {
     override fun onDestroy() {
         FocusState.isBlocking = false
         FocusState.onLeftAllowedApps = null
+        handler.removeCallbacksAndMessages(null)
         music?.release()
         music = null
         timer?.cancel()
@@ -537,6 +559,7 @@ class FocusBlockService : Service() {
         /** Estático para que el aviso final termine de sonar aunque el servicio ya se cerró. */
         private var chimePlayer: MediaPlayer? = null
         private const val HOUR_MILLIS = 60 * 60 * 1000L
+        private const val ALLOWED_APP_GRACE_MILLIS = 2 * 60 * 1000L
 
         private val BG_TOP = "#0B0F1A".toColorInt()
         private val BG_BOTTOM = "#1A1433".toColorInt()

@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     // Se refrescan en onResume, al volver de la pantalla de Ajustes.
     private var canDrawOverlays by mutableStateOf(false)
     private var shadeBlockerEnabled by mutableStateOf(false)
+    private var mediaAccessGranted by mutableStateOf(false)
     private var musicSource by mutableStateOf(MusicSource.NONE)
     private var userTrackNames by mutableStateOf(emptyList<String>())
     private var libraryProgress by mutableStateOf(LibraryProgress.Empty)
@@ -146,6 +147,8 @@ class MainActivity : ComponentActivity() {
                         musicSource = it
                     },
                     onPickMusic = { musicPicker.launch(arrayOf("audio/*")) },
+                    mediaAccessGranted = mediaAccessGranted,
+                    onRequestMediaAccess = { ExternalMusic.openAccessSettings(this) },
                     libraryProgress = libraryProgress,
                     onDownloadLibrary = {
                         lifecycleScope.launch {
@@ -177,6 +180,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         canDrawOverlays = Settings.canDrawOverlays(this)
         shadeBlockerEnabled = ShadeBlockerService.isEnabled(this)
+        mediaAccessGranted = ExternalMusic.hasAccess(this)
         refreshMusic()
     }
 
@@ -232,6 +236,8 @@ fun FocusSetupScreen(
     onDeleteLibrary: () -> Unit,
     onStart: (FocusConfig) -> Unit,
     modifier: Modifier = Modifier,
+    mediaAccessGranted: Boolean = false,
+    onRequestMediaAccess: () -> Unit = {},
 ) {
     var focusMinutes by rememberSaveable { mutableIntStateOf(25) }
     var focusCustom by rememberSaveable { mutableStateOf(false) }
@@ -241,7 +247,8 @@ fun FocusSetupScreen(
     var allowCalls by rememberSaveable { mutableStateOf(true) }
     var allowMessages by rememberSaveable { mutableStateOf(true) }
     var playSound by rememberSaveable { mutableStateOf(true) }
-    val ready = canDrawOverlays && shadeBlockerEnabled
+    // El bloqueo estricto (accesibilidad) es opcional: solo hace falta poder cubrir la pantalla.
+    val ready = canDrawOverlays
 
     Surface(
         color = Color.Transparent,
@@ -301,6 +308,8 @@ fun FocusSetupScreen(
                     onDownloadLibrary = onDownloadLibrary,
                     onStopLibrary = onStopLibrary,
                     onDeleteLibrary = onDeleteLibrary,
+                    mediaAccessGranted = mediaAccessGranted,
+                    onRequestMediaAccess = onRequestMediaAccess,
                 )
 
                 SectionCard(title = "Excepciones") {
@@ -339,15 +348,20 @@ fun FocusSetupScreen(
                         granted = canDrawOverlays,
                         onGrant = onRequestOverlay,
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                }
+
+                SectionCard(title = "Bloqueo estricto", trailing = "opcional") {
                     PermissionRow(
-                        title = "Bloquear panel superior",
+                        title = "Que no se pueda salir",
                         subtitle = if (shadeBlockerEnabled) {
-                            "Cierra notificaciones, ajustes rápidos y Ajustes"
+                            "Cierra el panel de notificaciones y Ajustes, y el bloqueo vuelve " +
+                                "en cuanto sales de Teléfono o Mensajes"
                         } else {
-                            "Enciende el interruptor y toca Permitir; volverás aquí solo"
+                            "Sin esto se puede bajar el panel para escaparse. Se activa en " +
+                                "Accesibilidad → Aplicaciones instaladas → FocusBlocker"
                         },
                         granted = shadeBlockerEnabled,
+                        optional = true,
                         onGrant = onRequestShadeBlocker,
                     )
                 }
@@ -629,30 +643,33 @@ private fun MusicSection(
     onDownloadLibrary: () -> Unit,
     onStopLibrary: () -> Unit,
     onDeleteLibrary: () -> Unit,
+    mediaAccessGranted: Boolean = false,
+    onRequestMediaAccess: () -> Unit = {},
 ) {
     SectionCard(title = "Música para estudiar", trailing = "solo en enfoque") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ChoiceChip(
-                label = "Ninguna",
-                selected = source == MusicSource.NONE,
-                onClick = { onSourceChange(MusicSource.NONE) },
-                modifier = Modifier.weight(1f),
-            )
-            ChoiceChip(
-                label = "Clásica",
-                selected = source == MusicSource.CLASSICAL,
-                onClick = { onSourceChange(MusicSource.CLASSICAL) },
-                modifier = Modifier.weight(1f),
-            )
-            ChoiceChip(
-                label = "Mi música",
-                selected = source == MusicSource.MY_MUSIC,
-                onClick = { onSourceChange(MusicSource.MY_MUSIC) },
-                modifier = Modifier.weight(1.1f),
-            )
+        // Dos filas de dos: cuatro opciones en una fila no caben en pantallas angostas.
+        val options = listOf(
+            MusicSource.NONE to "Ninguna",
+            MusicSource.CLASSICAL to "Clásica",
+            MusicSource.MY_MUSIC to "Mi música",
+            MusicSource.OTHER_APP to "Otra app",
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.chunked(2).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { (option, label) ->
+                        ChoiceChip(
+                            label = label,
+                            selected = source == option,
+                            onClick = { onSourceChange(option) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
         }
 
         AnimatedVisibility(visible = source == MusicSource.CLASSICAL) {
@@ -719,6 +736,33 @@ private fun MusicSection(
                 ) {
                     Text(if (userTrackNames.isEmpty()) "Elegir canciones" else "Cambiar canciones")
                 }
+            }
+        }
+
+        AnimatedVisibility(visible = source == MusicSource.OTHER_APP) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Pon tu música en YouTube Music, Spotify u otra app antes de empezar. " +
+                        "Durante el bloqueo podrás pausarla y cambiar de canción.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                PermissionRow(
+                    title = "Controlar la música",
+                    subtitle = if (mediaAccessGranted) {
+                        "Listo: verás la canción y los botones en el bloqueo"
+                    } else {
+                        "Activa FocusBlocker en Acceso a notificaciones. " +
+                            "No lee tus notificaciones, solo lo que suena"
+                    },
+                    granted = mediaAccessGranted,
+                    onGrant = onRequestMediaAccess,
+                )
+                Text(
+                    text = "YouTube Music gratis se detiene en segundo plano; con Premium o " +
+                        "Spotify sigue sonando.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
             }
         }
     }
@@ -956,6 +1000,7 @@ private fun PermissionRow(
     subtitle: String,
     granted: Boolean,
     onGrant: () -> Unit,
+    optional: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -964,7 +1009,14 @@ private fun PermissionRow(
         Box(
             modifier = Modifier
                 .size(10.dp)
-                .background(if (granted) Mint else Coral, CircleShape),
+                .background(
+                    when {
+                        granted -> Mint
+                        optional -> MaterialTheme.colorScheme.outline
+                        else -> Coral
+                    },
+                    CircleShape,
+                ),
         )
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1002,7 +1054,7 @@ private fun formatDuration(totalMinutes: Int): String {
     }
 }
 
-@Preview(name = "Permisos pendientes", showBackground = true, heightDp = 1750)
+@Preview(name = "Permisos pendientes", showBackground = true, heightDp = 2150)
 @Composable
 private fun FocusSetupScreenPendingPreview() {
     FocusBlockerTheme {

@@ -9,6 +9,8 @@
     <string name="music_resume">Reanudar</string>
     <string name="music_previous">Anterior</string>
     <string name="music_next">Siguiente</string>
+    <string name="music_external_idle">Pon música en YouTube Music, Spotify u otra app</string>
+    <string name="media_access_label">FocusBlocker: controles de música</string>
     <string name="a11y_label">FocusBlocker: bloqueo del panel</string>
     <string name="a11y_description">Durante una sesión de enfoque, cierra el panel de notificaciones y ajustes rápidos, impide abrir la app de Ajustes y vuelve a mostrar la pantalla de bloqueo si sales de Teléfono o Mensajes. Solo usa el nombre de la app abierta; no lee ni guarda el contenido de tu pantalla.</string>
 </resources>

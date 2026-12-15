@@ -6,7 +6,7 @@ import android.provider.OpenableColumns
 import androidx.core.content.edit
 import androidx.core.net.toUri
 
-enum class MusicSource { NONE, CLASSICAL, MY_MUSIC }
+enum class MusicSource { NONE, CLASSICAL, MY_MUSIC, OTHER_APP }
 
 data class Track(val uri: Uri, val title: String)
 
@@ -62,6 +62,8 @@ object MusicPrefs {
         MusicSource.CLASSICAL ->
             BuiltInTracks.tracks(context) + ClassicalLibrary.downloadedTracks(context)
         MusicSource.MY_MUSIC -> userTracks(context)
+        // La música la pone otra app; FocusBlocker solo la controla.
+        MusicSource.OTHER_APP -> emptyList()
     }
 
     private fun displayName(context: Context, uri: Uri): String? = try {
